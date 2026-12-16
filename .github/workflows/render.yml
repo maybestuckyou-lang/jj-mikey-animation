@@ -1,0 +1,44 @@
+name: render
+on:
+  workflow_dispatch:
+    inputs:
+      samples: {default: "40"}
+      res: {default: "100"}
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        chunk: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+      - name: deps
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libxkbcommon0 libsm6 libegl1 > /dev/null
+          pip install -q pillow
+      - uses: actions/cache@v4
+        with: {path: blender, key: blender-4.3.2}
+      - name: blender
+        run: |
+          if [ ! -x blender/blender ]; then
+            curl -sL https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz | tar xJ
+            mv blender-4.3.2-linux-x64 blender
+          fi
+      - run: python fetch_tex.py
+      - name: render
+        run: |
+          S=$(( ${{ matrix.chunk }} * 12 + 1 )); E=$(( S + 11 ))
+          ./blender/blender -b -P scene.py -- --frames $S $E --res ${{ inputs.res }} --samples ${{ inputs.samples }} --denoise 1 --out $PWD/frames | grep -E "Fra:|Error|SCENE" | tail -5
+          ls frames | wc -l
+      - uses: actions/upload-artifact@v4
+        with: {name: "frames-${{ matrix.chunk }}", path: frames/, retention-days: 3}
+  merge:
+    needs: render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {path: all, pattern: "frames-*", merge-multiple: true}
+      - run: ls all | wc -l
+      - uses: actions/upload-artifact@v4
+        with: {name: all-frames, path: all/, retention-days: 3}
